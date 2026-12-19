@@ -6,6 +6,7 @@ Milestone 2 registers the WhatsApp webhook. Admissions subscribers come later.
 
 from fastapi import FastAPI
 
+from app.modules.auth.audit_router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.auth.users_router import router as users_router
 from app.modules.messaging.router import router as messaging_router
@@ -15,4 +16,5 @@ def configure(app: FastAPI | None = None) -> None:
     if app is not None:
         app.include_router(auth_router)
         app.include_router(users_router)
+        app.include_router(audit_router)
         app.include_router(messaging_router)
