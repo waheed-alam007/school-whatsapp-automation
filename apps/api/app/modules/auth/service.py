@@ -58,6 +58,8 @@ def login(
     if school is None:
         record_login_failure(ip, email)
         raise AppError("unauthorized", "Invalid email or password")
+    if school.status == "suspended":
+        raise AppError("forbidden", "School is suspended")
     clear_login_failures(ip, email)
     access_token, refresh_token = issue_session(session, user)
     session.commit()
@@ -96,6 +98,8 @@ def refresh_session(session: Session, refresh_token: str | None) -> tuple[UserOu
     school = session.get(School, row.school_id)
     if user is None or school is None or not user.is_active or user.school_id != row.school_id:
         raise AppError("unauthorized", "Refresh token is invalid")
+    if school.status == "suspended":
+        raise AppError("forbidden", "School is suspended")
     row.revoked_at = now
     access_token, new_refresh = issue_session(session, user)
     session.commit()
@@ -127,4 +131,6 @@ def current_user_from_access_token(session: Session, access_token: str | None) -
     school = session.get(School, school_id)
     if user is None or school is None or not user.is_active or user.school_id != school_id:
         raise AppError("unauthorized", "Authentication required")
+    if school.status == "suspended":
+        raise AppError("forbidden", "School is suspended")
     return user_to_out(user, school)

@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import get_settings
+from app.core.csrf_middleware import CsrfMiddleware
 from app.core.errors import (
     AppError,
     app_error_handler,
@@ -25,6 +26,7 @@ configure_logging(settings.log_level)
 logger = logging.getLogger("app.main")
 
 app = FastAPI(title=settings.app_name)
+app.add_middleware(CsrfMiddleware)
 app.add_middleware(RequestIdMiddleware)
 app.add_exception_handler(AppError, app_error_handler)
 app.add_exception_handler(RequestValidationError, validation_error_handler)

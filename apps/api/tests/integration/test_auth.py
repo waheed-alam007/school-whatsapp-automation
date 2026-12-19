@@ -100,14 +100,21 @@ def test_refresh_rotates_token_and_rejects_previous(
         json={"email": staff_user.email, "password": PASSWORD},
     )
     old_refresh = login.cookies["refresh_token"]
-    refreshed = client.post("/api/v1/auth/refresh")
+    refreshed = client.post(
+        "/api/v1/auth/refresh",
+        headers={"X-CSRF-Token": client.cookies["csrf_token"]},
+    )
     assert refreshed.status_code == 200
     new_refresh = refreshed.cookies["refresh_token"]
     assert new_refresh != old_refresh
 
     replay = TestClient(app)
     replay.cookies.set("refresh_token", old_refresh)
-    rejected = replay.post("/api/v1/auth/refresh")
+    replay.cookies.set("csrf_token", client.cookies["csrf_token"])
+    rejected = replay.post(
+        "/api/v1/auth/refresh",
+        headers={"X-CSRF-Token": client.cookies["csrf_token"]},
+    )
     assert rejected.status_code == 401
     assert rejected.json()["error"]["code"] == "unauthorized"
 
@@ -119,7 +126,11 @@ def test_logout_revokes_refresh_token(client: TestClient, staff_user: User, db: 
         json={"email": staff_user.email, "password": PASSWORD},
     )
     refresh = client.cookies["refresh_token"]
-    logout = client.post("/api/v1/auth/logout")
+    csrf = client.cookies["csrf_token"]
+    logout = client.post(
+        "/api/v1/auth/logout",
+        headers={"X-CSRF-Token": csrf},
+    )
     assert logout.status_code == 200
 
     session = SessionLocal()
@@ -134,7 +145,11 @@ def test_logout_revokes_refresh_token(client: TestClient, staff_user: User, db: 
 
     replay = TestClient(app)
     replay.cookies.set("refresh_token", refresh)
-    rejected = replay.post("/api/v1/auth/refresh")
+    replay.cookies.set("csrf_token", csrf)
+    rejected = replay.post(
+        "/api/v1/auth/refresh",
+        headers={"X-CSRF-Token": csrf},
+    )
     assert rejected.status_code == 401
 
 

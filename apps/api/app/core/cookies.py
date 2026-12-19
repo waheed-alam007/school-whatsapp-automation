@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import secrets
+
 from fastapi import Response
 
 from app.core.config import get_settings
@@ -32,6 +34,11 @@ def set_auth_cookies(response: Response, *, access_token: str, refresh_token: st
         refresh_token,
         max_age=settings.refresh_token_days * 24 * 60 * 60,
         **cookie_kwargs(httponly=True),
+    )
+    response.set_cookie(
+        CSRF_COOKIE,
+        secrets.token_urlsafe(32),
+        **cookie_kwargs(httponly=False),
     )
 
 

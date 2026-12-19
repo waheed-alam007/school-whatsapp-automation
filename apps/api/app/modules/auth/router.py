@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
+from app.core.context import get_principal, ignore_client_school_id
 from app.core.cookies import (
     ACCESS_COOKIE,
     REFRESH_COOKIE,
@@ -34,6 +35,8 @@ def login_endpoint(
     response: Response,
     session: Annotated[Session, Depends(get_session)],
 ) -> UserOut:
+    # Tenant comes from the authenticated user after login, never from the body.
+    _ = payload.school_id
     user, access_token, refresh_token = login(
         session, email=payload.email, password=payload.password, ip=_client_ip(request)
     )
@@ -70,4 +73,6 @@ def me_endpoint(
     request: Request,
     session: Annotated[Session, Depends(get_session)],
 ) -> UserOut:
+    principal = get_principal(request, session)
+    ignore_client_school_id(principal, None)
     return current_user_from_access_token(session, request.cookies.get(ACCESS_COOKIE))
