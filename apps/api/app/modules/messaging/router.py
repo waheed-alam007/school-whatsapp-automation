@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
@@ -28,7 +30,7 @@ def whatsapp_challenge(
 
 @router.post("/webhooks/whatsapp")
 async def whatsapp_webhook(
-    request: Request, session: Session = Depends(get_session)
+    request: Request, session: Annotated[Session, Depends(get_session)]
 ) -> Response:
     raw_body = await request.body()
     signature = request.headers.get("X-Hub-Signature-256")

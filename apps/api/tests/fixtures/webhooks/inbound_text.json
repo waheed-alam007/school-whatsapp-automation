@@ -1,0 +1,29 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "waba-test",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "15550001111",
+              "phone_number_id": "pnid-fixture"
+            },
+            "messages": [
+              {
+                "from": "923001234567",
+                "id": "wamid.fixture.1",
+                "timestamp": "1766160000",
+                "type": "text",
+                "text": { "body": "hello" }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

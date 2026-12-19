@@ -19,7 +19,9 @@ DEFAULT_TIMEOUT_SECONDS = 15.0
 class WhatsAppCloudClient:
     """The only Cloud API client. Callers outside providers must not import this module."""
 
-    def __init__(self, api_version: str = "v21.0", timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS):
+    def __init__(
+        self, api_version: str = "v21.0", timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    ):
         self.api_version = api_version
         self.timeout_seconds = timeout_seconds
 
@@ -74,7 +76,9 @@ class WhatsAppCloudClient:
         }
         return self._post(phone_number_id, access_token, payload)
 
-    def _post(self, phone_number_id: str, access_token: str, payload: dict[str, object]) -> SendResult:
+    def _post(
+        self, phone_number_id: str, access_token: str, payload: dict[str, object]
+    ) -> SendResult:
         url = f"{GRAPH_HOST}/{self.api_version}/{phone_number_id}/messages"
         headers = {
             "Authorization": f"Bearer {access_token}",
