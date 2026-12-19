@@ -14,7 +14,7 @@ def test_messaging_migration_upgrade_and_downgrade() -> None:
         tables = set(inspect(engine).get_table_names())
         assert "schools" in tables
         assert "outbound_messages" not in tables
-        command.upgrade(config, "head")
+        command.upgrade(config, "0002_create_messaging_tables")
         engine.dispose()
         tables = set(inspect(engine).get_table_names())
         assert {

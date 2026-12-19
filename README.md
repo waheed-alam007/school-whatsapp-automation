@@ -48,7 +48,7 @@ curl http://127.0.0.1:3000/api/health/live
 
 Then open:
 
-- Staff login placeholder: http://127.0.0.1:3000/login
+- Staff login: http://127.0.0.1:3000/login
 - API liveness: http://127.0.0.1:8000/health/live
 - API readiness: http://127.0.0.1:8000/health/ready
 
@@ -106,6 +106,20 @@ Web, from `apps/web`:
 npm ci
 npm run dev
 ```
+
+## First school and admin
+
+The API does not create a default admin on startup. Against an empty database, from `apps/api`:
+
+```powershell
+python -m app.cli bootstrap --school-name "Example School" --slug example --timezone Asia/Karachi --admin-email admin@example.test --admin-password "change-me-now" --admin-name "School Admin"
+```
+
+A second run fails if a school already exists. Use a local password only. Do not commit real credentials.
+
+## Application database role for audit logs
+
+Milestone 3 creates `users`, `refresh_tokens`, and `audit_logs`. The application role `school_app` may `INSERT` and `SELECT` on `audit_logs` and may not `UPDATE` or `DELETE` those rows. Alembic keeps using a separate migration role. Local Compose still connects as the bootstrap superuser until production roles land in milestone 10. The grant statements live in `infra/scripts/grant_audit_app_role.sql`.
 
 ## Lint and tests
 
