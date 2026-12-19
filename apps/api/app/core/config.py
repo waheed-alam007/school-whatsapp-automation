@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     whatsapp_verify_token: str = "local-verify-token"
     whatsapp_app_secret: str = "local-app-secret"
     whatsapp_graph_api_version: str = "v21.0"
+    jwt_secret: str = "local-jwt-secret-change-me-32bytes"
+    jwt_algorithm: str = "HS256"
+    access_token_minutes: int = 15
+    refresh_token_days: int = 14
+    cookie_secure: bool = False
+    login_rate_limit: int = 5
+    login_rate_window_seconds: int = 900
 
 
 @lru_cache
