@@ -12,10 +12,14 @@ celery_app.conf.update(
     task_acks_late=True,
     worker_hijack_root_logger=False,
     beat_schedule={
-        "m1-test-beat": {
-            "task": "app.worker.ping",
+        "pending-webhook-sweep": {
+            "task": "sweep_pending_webhook_events",
             "schedule": crontab(minute="*"),
-        }
+        },
+        "outbound-retry-sweep": {
+            "task": "sweep_outbound_retries",
+            "schedule": crontab(minute="*"),
+        },
     },
     timezone="UTC",
     imports=("app.worker", "app.modules.messaging.tasks"),

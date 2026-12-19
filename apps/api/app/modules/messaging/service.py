@@ -177,6 +177,42 @@ RETRY_CAP_SECONDS = 30 * 60
 SENDING_STALE_SECONDS = 5 * 60
 
 
+def sweep_pending_webhook_events() -> int:
+    session = SessionLocal()
+    try:
+        event_ids = list(
+            session.scalars(
+                select(WebhookEvent.id).where(WebhookEvent.processing_status == "pending")
+            )
+        )
+    finally:
+        session.close()
+    for event_id in event_ids:
+        _enqueue_process_webhook_event(event_id)
+    return len(event_ids)
+
+
+def sweep_outbound_retries() -> int:
+    session = SessionLocal()
+    now = utcnow()
+    try:
+        outbound_ids = list(
+            session.scalars(
+                select(OutboundMessage.id).where(
+                    OutboundMessage.provider_message_id.is_(None),
+                    OutboundMessage.status.in_(("queued", "retry_wait")),
+                    (OutboundMessage.next_retry_at.is_(None))
+                    | (OutboundMessage.next_retry_at <= now),
+                )
+            )
+        )
+    finally:
+        session.close()
+    for outbound_id in outbound_ids:
+        _enqueue_send_outbound_message(outbound_id)
+    return len(outbound_ids)
+
+
 def send_outbound_message(outbound_id: uuid.UUID) -> None:
     session = SessionLocal()
     try:
