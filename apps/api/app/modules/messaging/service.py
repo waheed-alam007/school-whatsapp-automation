@@ -16,8 +16,16 @@ from app.core.events import event_bus
 from app.core.time import utcnow
 from app.models.school import School
 from app.modules.messaging.events import InboundMessageReceived
-from app.modules.messaging.models import InboundMessage, OutboundMessage, WaContact, WebhookEvent
-from app.modules.messaging.phones import e164_from_wa_id
+from app.modules.messaging.models import (
+    InboundMessage,
+    MessageTemplate,
+    OutboundMessage,
+    WaContact,
+    WebhookEvent,
+)
+from app.modules.messaging.phones import e164_from_wa_id, wa_id_from_e164
+from app.modules.messaging.policy import decide_send_mode
+from app.modules.messaging.schemas import EnqueueCommand, OutboundRef
 from app.modules.messaging.signatures import event_key_for_body, verify_signature
 from app.modules.messaging.status import can_advance_status
 
@@ -77,6 +85,87 @@ def accept_webhook(session: Session, raw_body: bytes, signature_header: str | No
 
     _enqueue_process_webhook_event(event.id)
     return "accepted"
+
+
+def enqueue(session: Session, command: EnqueueCommand) -> OutboundRef:
+    existing = _outbound_by_idempotency(session, command.school_id, command.idempotency_key)
+    if existing is not None:
+        return _to_ref(existing)
+
+    wa_id = wa_id_from_e164(command.to_e164)
+    contact = session.scalar(
+        select(WaContact).where(WaContact.school_id == command.school_id, WaContact.wa_id == wa_id)
+    )
+    template = _approved_template(session, command.school_id, command.intent, command.language)
+    decision = decide_send_mode(
+        now=utcnow(),
+        last_inbound_at=contact.last_inbound_at if contact is not None else None,
+        has_approved_template=template is not None,
+        opted_in=contact is not None and contact.whatsapp_opt_in_at is not None,
+    )
+    now = utcnow()
+    row = OutboundMessage(
+        id=uuid.uuid4(),
+        school_id=command.school_id,
+        idempotency_key=command.idempotency_key,
+        source_module=command.source_module,
+        source_id=command.source_id,
+        to_e164=command.to_e164,
+        wa_id=wa_id,
+        mode=decision.mode,
+        template_intent=command.intent,
+        body=command.body,
+        status=decision.status,
+        attempt_count=0,
+        last_error=decision.last_error,
+        request_id=command.request_id,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(row)
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        existing = _outbound_by_idempotency(session, command.school_id, command.idempotency_key)
+        if existing is None:
+            raise
+        return _to_ref(existing)
+    return _to_ref(row)
+
+
+def _outbound_by_idempotency(
+    session: Session, school_id: uuid.UUID, idempotency_key: str
+) -> OutboundMessage | None:
+    return session.scalar(
+        select(OutboundMessage).where(
+            OutboundMessage.school_id == school_id,
+            OutboundMessage.idempotency_key == idempotency_key,
+        )
+    )
+
+
+def _approved_template(
+    session: Session, school_id: uuid.UUID, intent: str, language: str
+) -> MessageTemplate | None:
+    return session.scalar(
+        select(MessageTemplate).where(
+            MessageTemplate.school_id == school_id,
+            MessageTemplate.intent == intent,
+            MessageTemplate.language == language,
+            MessageTemplate.status == "approved",
+        )
+    )
+
+
+def _to_ref(row: OutboundMessage) -> OutboundRef:
+    return OutboundRef(
+        id=row.id,
+        school_id=row.school_id,
+        status=row.status,
+        idempotency_key=row.idempotency_key,
+        mode=row.mode,
+    )
 
 
 def process_webhook_event(event_id: uuid.UUID) -> None:
