@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://school:school@localhost:5433/schoolsystem"
     redis_url: str = "redis://localhost:6379/0"
     celery_broker_url: str = "redis://localhost:6379/0"
+    whatsapp_provider: str = "fake"
+    whatsapp_verify_token: str = "local-verify-token"
+    whatsapp_app_secret: str = "local-app-secret"
+    whatsapp_graph_api_version: str = "v21.0"
 
 
 @lru_cache

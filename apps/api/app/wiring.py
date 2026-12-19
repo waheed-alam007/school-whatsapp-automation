@@ -1,9 +1,14 @@
 """Composition root.
 
 This is the only place that will connect messaging events to admissions.
-Milestone 1 leaves the wiring empty: no feature modules are registered yet.
+Milestone 2 registers the WhatsApp webhook. Admissions subscribers come later.
 """
 
+from fastapi import FastAPI
 
-def configure() -> None:
-    return None
+from app.modules.messaging.router import router as messaging_router
+
+
+def configure(app: FastAPI | None = None) -> None:
+    if app is not None:
+        app.include_router(messaging_router)

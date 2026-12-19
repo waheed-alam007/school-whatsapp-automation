@@ -18,7 +18,7 @@ logger = logging.getLogger("app.main")
 
 app = FastAPI(title=settings.app_name)
 app.add_middleware(RequestIdMiddleware)
-configure_wiring()
+configure_wiring(app)
 
 
 @app.get("/health/live")
