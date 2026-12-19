@@ -10,6 +10,7 @@ from app.modules.auth.audit_router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.auth.users_router import router as users_router
 from app.modules.messaging.router import router as messaging_router
+from app.modules.messaging.staff_router import messages_router, templates_router
 
 
 def configure(app: FastAPI | None = None) -> None:
@@ -18,3 +19,5 @@ def configure(app: FastAPI | None = None) -> None:
         app.include_router(users_router)
         app.include_router(audit_router)
         app.include_router(messaging_router)
+        app.include_router(templates_router)
+        app.include_router(messages_router)
