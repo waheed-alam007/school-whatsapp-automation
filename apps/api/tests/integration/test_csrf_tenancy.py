@@ -130,6 +130,7 @@ def test_cross_tenant_user_read_and_write_return_not_found(db: Session, school: 
         write = client.patch(
             f"/api/v1/users/{foreign_user.id}",
             headers=_csrf(client),
+            json={"full_name": "Nope"},
         )
         assert write.status_code == 404
         assert write.json()["error"]["code"] == "not_found"

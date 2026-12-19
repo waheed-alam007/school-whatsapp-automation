@@ -34,3 +34,22 @@ class UserListOut(BaseModel):
     items: list[UserOut]
     limit: int
     offset: int
+
+
+class UserCreateRequest(BaseModel):
+    email: str = Field(min_length=3)
+    password: str = Field(min_length=8)
+    full_name: str = Field(min_length=1)
+    role: str
+    staff_phone_e164: str | None = None
+    alert_on_admission: bool = False
+    school_id: uuid.UUID | None = None
+
+
+class UserPatchRequest(BaseModel):
+    full_name: str | None = None
+    role: str | None = None
+    is_active: bool | None = None
+    staff_phone_e164: str | None = None
+    alert_on_admission: bool | None = None
+    school_id: uuid.UUID | None = None

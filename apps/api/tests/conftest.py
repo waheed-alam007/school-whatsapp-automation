@@ -11,6 +11,7 @@ import pytest
 from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.models.school import School
+from app.modules.auth.models import AuditLog, RefreshToken, User
 from app.modules.messaging.models import (
     InboundMessage,
     MessageTemplate,
@@ -65,6 +66,9 @@ def school(db: Session) -> Iterator[School]:
         db.execute(delete(OutboundMessage).where(OutboundMessage.school_id == row.id))
         db.execute(delete(WaContact).where(WaContact.school_id == row.id))
         db.execute(delete(MessageTemplate).where(MessageTemplate.school_id == row.id))
+        db.execute(delete(AuditLog).where(AuditLog.school_id == row.id))
+        db.execute(delete(RefreshToken).where(RefreshToken.school_id == row.id))
+        db.execute(delete(User).where(User.school_id == row.id))
         db.execute(delete(School).where(School.id == row.id))
         db.commit()
 
