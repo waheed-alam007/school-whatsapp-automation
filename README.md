@@ -107,6 +107,10 @@ npm ci
 npm run dev
 ```
 
+## Application database role for audit logs
+
+Milestone 3 creates `users`, `refresh_tokens`, and `audit_logs`. The application role `school_app` may `INSERT` and `SELECT` on `audit_logs` and may not `UPDATE` or `DELETE` those rows. Alembic keeps using a separate migration role. Local Compose still connects as the bootstrap superuser until production roles land in milestone 10. The grant statements live in `infra/scripts/grant_audit_app_role.sql`.
+
 ## Lint and tests
 
 API, from `apps/api`:
