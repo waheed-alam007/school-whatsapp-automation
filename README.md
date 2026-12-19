@@ -48,7 +48,7 @@ curl http://127.0.0.1:3000/api/health/live
 
 Then open:
 
-- Staff login placeholder: http://127.0.0.1:3000/login
+- Staff login: http://127.0.0.1:3000/login
 - API liveness: http://127.0.0.1:8000/health/live
 - API readiness: http://127.0.0.1:8000/health/ready
 
