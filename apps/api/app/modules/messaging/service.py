@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -25,9 +25,11 @@ from app.modules.messaging.models import (
 )
 from app.modules.messaging.phones import e164_from_wa_id, wa_id_from_e164
 from app.modules.messaging.policy import decide_send_mode
+from app.modules.messaging.providers import get_provider
+from app.modules.messaging.providers.base import PermanentProviderError, TransientProviderError
 from app.modules.messaging.schemas import EnqueueCommand, OutboundRef
 from app.modules.messaging.signatures import event_key_for_body, verify_signature
-from app.modules.messaging.status import can_advance_status
+from app.modules.messaging.status import TERMINAL_SEND_STATUSES, can_advance_status
 
 logger = logging.getLogger("app.messaging")
 
@@ -131,6 +133,8 @@ def enqueue(session: Session, command: EnqueueCommand) -> OutboundRef:
         if existing is None:
             raise
         return _to_ref(existing)
+    if row.status == "queued":
+        _enqueue_send_outbound_message(row.id)
     return _to_ref(row)
 
 
@@ -166,6 +170,225 @@ def _to_ref(row: OutboundMessage) -> OutboundRef:
         idempotency_key=row.idempotency_key,
         mode=row.mode,
     )
+
+
+MAX_SEND_ATTEMPTS = 8
+RETRY_CAP_SECONDS = 30 * 60
+SENDING_STALE_SECONDS = 5 * 60
+
+
+def send_outbound_message(outbound_id: uuid.UUID) -> None:
+    session = SessionLocal()
+    try:
+        row = session.scalar(
+            select(OutboundMessage).where(OutboundMessage.id == outbound_id).with_for_update()
+        )
+        if row is None:
+            session.rollback()
+            return
+        if row.provider_message_id or row.status in TERMINAL_SEND_STATUSES:
+            session.rollback()
+            return
+        if row.status == "sending" and row.locked_at is not None:
+            age = (utcnow() - row.locked_at).total_seconds()
+            if age < SENDING_STALE_SECONDS:
+                session.rollback()
+                return
+
+        school = session.get(School, row.school_id)
+        contact = session.scalar(
+            select(WaContact).where(
+                WaContact.school_id == row.school_id, WaContact.wa_id == row.wa_id
+            )
+        )
+        template = None
+        if row.template_intent:
+            template = _approved_template(
+                session, row.school_id, row.template_intent, "en"
+            )
+        decision = decide_send_mode(
+            now=utcnow(),
+            last_inbound_at=contact.last_inbound_at if contact is not None else None,
+            has_approved_template=template is not None,
+            opted_in=contact is not None and contact.whatsapp_opt_in_at is not None,
+        )
+        if decision.status == "failed":
+            row.status = "failed"
+            row.mode = decision.mode
+            row.last_error = decision.last_error
+            row.locked_at = None
+            row.updated_at = utcnow()
+            session.commit()
+            logger.info(
+                "outbound_failed",
+                extra={
+                    "module_name": "messaging",
+                    "school_id": str(row.school_id),
+                    "outbound_id": str(row.id),
+                    "status": row.status,
+                },
+            )
+            return
+
+        row.mode = decision.mode
+        row.status = "sending"
+        row.locked_at = utcnow()
+        row.updated_at = utcnow()
+        session.commit()
+
+        phone_number_id = school.whatsapp_phone_number_id if school is not None else None
+        access_token = school.whatsapp_access_token if school is not None else None
+        if not phone_number_id or not access_token:
+            _mark_permanent_failure(outbound_id, "invalid_recipient")
+            return
+
+        provider = get_provider()
+        try:
+            if decision.mode == "session":
+                result = provider.send_session(
+                    phone_number_id=phone_number_id,
+                    access_token=access_token,
+                    to_wa_id=row.wa_id,
+                    body=row.body or "",
+                    callback_data=str(row.id),
+                )
+            else:
+                result = provider.send_template(
+                    phone_number_id=phone_number_id,
+                    access_token=access_token,
+                    to_wa_id=row.wa_id,
+                    template_name=template.wa_template_name if template is not None else "",
+                    language=template.language if template is not None else "en",
+                    body=row.body,
+                    callback_data=str(row.id),
+                )
+        except TransientProviderError as exc:
+            _mark_transient_failure(outbound_id, str(exc) or "retrying")
+            return
+        except PermanentProviderError as exc:
+            _mark_permanent_failure(outbound_id, str(exc) or "provider_rejected")
+            return
+
+        _mark_sent(outbound_id, result.provider_message_id)
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def _mark_sent(outbound_id: uuid.UUID, provider_message_id: str) -> None:
+    session = SessionLocal()
+    try:
+        row = session.scalar(
+            select(OutboundMessage).where(OutboundMessage.id == outbound_id).with_for_update()
+        )
+        if row is None:
+            session.rollback()
+            return
+        if row.provider_message_id:
+            session.rollback()
+            return
+        row.provider_message_id = provider_message_id
+        if row.status in {"queued", "sending", "retry_wait"}:
+            row.status = "sent"
+        row.locked_at = None
+        row.last_error = None
+        row.updated_at = utcnow()
+        session.commit()
+        logger.info(
+            "outbound_sent",
+            extra={
+                "module_name": "messaging",
+                "school_id": str(row.school_id),
+                "outbound_id": str(row.id),
+                "attempt_count": row.attempt_count,
+                "status": row.status,
+            },
+        )
+    finally:
+        session.close()
+
+
+def _mark_transient_failure(outbound_id: uuid.UUID, error: str) -> None:
+    session = SessionLocal()
+    try:
+        row = session.scalar(
+            select(OutboundMessage).where(OutboundMessage.id == outbound_id).with_for_update()
+        )
+        if row is None or row.provider_message_id:
+            session.rollback()
+            return
+        row.attempt_count += 1
+        row.last_error = "retrying"
+        row.locked_at = None
+        row.updated_at = utcnow()
+        if row.attempt_count >= MAX_SEND_ATTEMPTS:
+            row.status = "failed"
+            row.next_retry_at = None
+            logger.info(
+                "outbound_failed",
+                extra={
+                    "module_name": "messaging",
+                    "school_id": str(row.school_id),
+                    "outbound_id": str(row.id),
+                    "attempt_count": row.attempt_count,
+                    "status": row.status,
+                },
+            )
+        else:
+            delay = min(30 * (2 ** (row.attempt_count - 1)), RETRY_CAP_SECONDS)
+            row.status = "retry_wait"
+            row.next_retry_at = utcnow() + timedelta(seconds=delay)
+            logger.info(
+                "outbound_retry",
+                extra={
+                    "module_name": "messaging",
+                    "school_id": str(row.school_id),
+                    "outbound_id": str(row.id),
+                    "attempt_count": row.attempt_count,
+                    "status": row.status,
+                },
+            )
+        del error
+        session.commit()
+    finally:
+        session.close()
+
+
+def _mark_permanent_failure(outbound_id: uuid.UUID, error: str) -> None:
+    session = SessionLocal()
+    try:
+        row = session.scalar(
+            select(OutboundMessage).where(OutboundMessage.id == outbound_id).with_for_update()
+        )
+        if row is None or row.provider_message_id:
+            session.rollback()
+            return
+        row.status = "failed"
+        row.last_error = error if error in {
+            "outside_window",
+            "template_missing",
+            "opt_in_missing",
+            "invalid_recipient",
+            "provider_rejected",
+        } else "provider_rejected"
+        row.locked_at = None
+        row.next_retry_at = None
+        row.updated_at = utcnow()
+        session.commit()
+        logger.info(
+            "outbound_failed",
+            extra={
+                "module_name": "messaging",
+                "school_id": str(row.school_id),
+                "outbound_id": str(row.id),
+                "attempt_count": row.attempt_count,
+                "status": row.status,
+            },
+        )
+    finally:
+        session.close()
 
 
 def process_webhook_event(event_id: uuid.UUID) -> None:
@@ -362,6 +585,18 @@ def _parse_timestamp(raw: Any) -> datetime:
         return datetime.fromtimestamp(int(raw), tz=UTC)
     except (TypeError, ValueError, OSError):
         return utcnow()
+
+
+def _enqueue_send_outbound_message(outbound_id: uuid.UUID) -> None:
+    from app.modules.messaging.tasks import send_outbound_message as send_task
+
+    try:
+        send_task.delay(str(outbound_id))
+    except Exception:
+        logger.exception(
+            "failed to enqueue send_outbound_message",
+            extra={"module_name": "messaging", "outbound_id": str(outbound_id)},
+        )
 
 
 def _enqueue_process_webhook_event(event_id: uuid.UUID) -> None:
