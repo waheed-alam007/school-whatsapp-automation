@@ -17,6 +17,6 @@ apps/api/*.egg-info/
 .vscode/
 *.log
 celerybeat-schedule
-celerybeat-schedule.*
+celerybeat-schedule*
 apps/api/celerybeat-schedule
-apps/api/celerybeat-schedule.*
+apps/api/celerybeat-schedule*
