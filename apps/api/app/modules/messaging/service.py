@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -10,10 +11,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.db import SessionLocal
+from app.core.events import event_bus
 from app.core.time import utcnow
 from app.models.school import School
-from app.modules.messaging.models import WebhookEvent
+from app.modules.messaging.events import InboundMessageReceived
+from app.modules.messaging.models import InboundMessage, OutboundMessage, WaContact, WebhookEvent
+from app.modules.messaging.phones import e164_from_wa_id
 from app.modules.messaging.signatures import event_key_for_body, verify_signature
+from app.modules.messaging.status import can_advance_status
 
 logger = logging.getLogger("app.messaging")
 
@@ -73,11 +79,207 @@ def accept_webhook(session: Session, raw_body: bytes, signature_header: str | No
     return "accepted"
 
 
+def process_webhook_event(event_id: uuid.UUID) -> None:
+    session = SessionLocal()
+    try:
+        event = session.scalar(
+            select(WebhookEvent).where(WebhookEvent.id == event_id).with_for_update()
+        )
+        if event is None:
+            session.rollback()
+            return
+        if event.processing_status in {"processed", "ignored"}:
+            session.rollback()
+            return
+        if event.school_id is None:
+            event.processing_status = "ignored"
+            event.processed_at = utcnow()
+            session.commit()
+            return
+
+        received_events = _apply_payload(session, event.school_id, event.payload or {})
+        event.processing_status = "processed"
+        event.processed_at = utcnow()
+        session.commit()
+        for received in received_events:
+            event_bus.publish(received)
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def _apply_payload(
+    session: Session, school_id: uuid.UUID, payload: dict[str, Any]
+) -> list[InboundMessageReceived]:
+    received_events: list[InboundMessageReceived] = []
+    for value in _iter_change_values(payload):
+        for message in value.get("messages") or []:
+            received = _store_inbound_message(session, school_id, message)
+            if received is not None:
+                received_events.append(received)
+        for status in value.get("statuses") or []:
+            _apply_status(session, school_id, status)
+    return received_events
+
+
+def _iter_change_values(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    values: list[dict[str, Any]] = []
+    for entry in payload.get("entry") or []:
+        for change in entry.get("changes") or []:
+            value = change.get("value") or {}
+            if isinstance(value, dict):
+                values.append(value)
+    return values
+
+
+def _store_inbound_message(
+    session: Session, school_id: uuid.UUID, message: dict[str, Any]
+) -> InboundMessageReceived | None:
+    provider_message_id = message.get("id")
+    wa_id = message.get("from")
+    if not provider_message_id or not wa_id:
+        return None
+    received_at = _parse_timestamp(message.get("timestamp"))
+    body = None
+    if message.get("type") == "text":
+        body = (message.get("text") or {}).get("body")
+    existing = session.scalar(
+        select(InboundMessage).where(InboundMessage.provider_message_id == str(provider_message_id))
+    )
+    inbound_created = False
+    if existing is None:
+        inbound = InboundMessage(
+            id=uuid.uuid4(),
+            school_id=school_id,
+            provider_message_id=str(provider_message_id),
+            wa_id=str(wa_id),
+            phone_e164=e164_from_wa_id(str(wa_id)),
+            body=body,
+            received_at=received_at,
+            created_at=utcnow(),
+        )
+        session.add(inbound)
+        session.flush()
+        inbound_created = True
+        inbound_id = inbound.id
+        inbound_text = inbound.body
+        inbound_received_at = inbound.received_at
+    else:
+        inbound_id = existing.id
+        inbound_text = existing.body
+        inbound_received_at = existing.received_at
+
+    _upsert_contact(session, school_id, str(wa_id), received_at)
+    if inbound_created:
+        return InboundMessageReceived(
+            school_id=school_id,
+            inbound_message_id=inbound_id,
+            wa_id=str(wa_id),
+            text=inbound_text,
+            received_at=inbound_received_at,
+        )
+    return None
+
+
+def _upsert_contact(
+    session: Session, school_id: uuid.UUID, wa_id: str, received_at: datetime
+) -> None:
+    contact = session.scalar(
+        select(WaContact)
+        .where(WaContact.school_id == school_id, WaContact.wa_id == wa_id)
+        .with_for_update()
+    )
+    now = utcnow()
+    if contact is None:
+        contact = WaContact(
+            id=uuid.uuid4(),
+            school_id=school_id,
+            wa_id=wa_id,
+            phone_e164=e164_from_wa_id(wa_id),
+            last_inbound_at=received_at,
+            whatsapp_opt_in_at=received_at,
+            opt_in_source="inbound_message",
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(contact)
+        session.flush()
+        return
+    if contact.last_inbound_at is None or received_at >= contact.last_inbound_at:
+        contact.last_inbound_at = received_at
+    if contact.whatsapp_opt_in_at is None:
+        contact.whatsapp_opt_in_at = received_at
+        contact.opt_in_source = "inbound_message"
+    contact.updated_at = now
+
+
+def _apply_status(session: Session, school_id: uuid.UUID, status_payload: dict[str, Any]) -> None:
+    incoming = status_payload.get("status")
+    provider_message_id = status_payload.get("id")
+    callback_data = status_payload.get("biz_opaque_callback_data")
+    if incoming not in {"sent", "delivered", "read", "failed"}:
+        return
+
+    outbound = None
+    if provider_message_id:
+        outbound = session.scalar(
+            select(OutboundMessage)
+            .where(
+                OutboundMessage.school_id == school_id,
+                OutboundMessage.provider_message_id == str(provider_message_id),
+            )
+            .with_for_update()
+        )
+    if outbound is None and callback_data:
+        try:
+            outbound_id = uuid.UUID(str(callback_data))
+        except ValueError:
+            outbound_id = None
+        if outbound_id is not None:
+            outbound = session.scalar(
+                select(OutboundMessage)
+                .where(
+                    OutboundMessage.school_id == school_id,
+                    OutboundMessage.id == outbound_id,
+                )
+                .with_for_update()
+            )
+            if (
+                outbound is not None
+                and outbound.provider_message_id is None
+                and provider_message_id
+            ):
+                outbound.provider_message_id = str(provider_message_id)
+
+    if outbound is None:
+        return
+    if (
+        outbound.provider_message_id
+        and provider_message_id
+        and outbound.provider_message_id != str(provider_message_id)
+    ):
+        return
+    if can_advance_status(outbound.status, str(incoming)):
+        outbound.status = str(incoming)
+        outbound.updated_at = utcnow()
+        if incoming == "failed":
+            outbound.last_error = "provider_rejected"
+
+
+def _parse_timestamp(raw: Any) -> datetime:
+    try:
+        return datetime.fromtimestamp(int(raw), tz=UTC)
+    except (TypeError, ValueError, OSError):
+        return utcnow()
+
+
 def _enqueue_process_webhook_event(event_id: uuid.UUID) -> None:
-    from app.modules.messaging.tasks import process_webhook_event
+    from app.modules.messaging.tasks import process_webhook_event as process_task
 
     try:
-        process_webhook_event.delay(str(event_id))
+        process_task.delay(str(event_id))
     except Exception:
         logger.exception(
             "failed to enqueue process_webhook_event",
