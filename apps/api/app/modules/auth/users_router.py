@@ -11,6 +11,7 @@ from app.core.db import get_session
 from app.core.errors import AppError
 from app.models.school import School
 from app.modules.auth.models import User
+from app.modules.auth.permissions import require_admin
 from app.modules.auth.schemas import UserOut
 from app.modules.auth.service import user_to_out
 
@@ -25,6 +26,7 @@ def get_user(
     school_id: uuid.UUID | None = None,
 ) -> UserOut:
     principal = get_principal(request, session)
+    require_admin(principal)
     ignore_client_school_id(principal, school_id)
     user = session.get(User, user_id)
     if user is None:
@@ -44,6 +46,7 @@ def patch_user_school_context(
     school_id: uuid.UUID | None = None,
 ) -> UserOut:
     principal = get_principal(request, session)
+    require_admin(principal)
     ignore_client_school_id(principal, school_id)
     user = session.get(User, user_id)
     if user is None:
