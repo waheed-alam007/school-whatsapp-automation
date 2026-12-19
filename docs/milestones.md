@@ -30,6 +30,11 @@ Hours are engineering estimates for one developer who already knows the stack. M
 - Every parent-visible or financial write inserts an audit row in the same transaction.
 - Tenancy rules and composite foreign keys from architecture section 9 apply to every tenant table and every child reference.
 - No code outside `modules/messaging/providers` may call WhatsApp. Domain modules enqueue through the messaging service.
+- When all tickets of a milestone pass, push the milestone branch, then open a pull request with base `main` and compare the milestone branch. Use the GitHub CLI (`gh pr create --base main`) if it is installed and logged in; otherwise give the exact link to open the pull request.
+- PR title: `Milestone N: <name>`. PR description: the ticket list with pass or fail for each acceptance criterion, and the test commands.
+- Never merge the pull request and never delete the branch. Merge and delete happen on GitHub.
+- After opening the PR, wait for the GitHub Actions checks and report each check's result. If a check fails, fix it on the same branch with a new commit, push, and report again.
+- Do not start the next milestone until the pull request is confirmed merged.
 
 Shared implementation rules that follow from those invariants:
 
