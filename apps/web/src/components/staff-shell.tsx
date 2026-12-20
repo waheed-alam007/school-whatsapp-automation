@@ -43,13 +43,39 @@ export function StaffShell({ children }: { children: ReactNode }) {
             >
               Home
             </Link>
+            <Link
+              href="/students"
+              className={`text-sm ${pathname.startsWith("/students") ? "font-semibold" : "text-muted-foreground"}`}
+            >
+              Students
+            </Link>
+            <Link
+              href="/sections"
+              className={`text-sm ${pathname === "/sections" ? "font-semibold" : "text-muted-foreground"}`}
+            >
+              Sections
+            </Link>
             {user?.role === "admin" ? (
-              <Link
-                href="/users"
-                className={`text-sm ${pathname === "/users" ? "font-semibold" : "text-muted-foreground"}`}
-              >
-                Users
-              </Link>
+              <>
+                <Link
+                  href="/assignments"
+                  className={`text-sm ${pathname === "/assignments" ? "font-semibold" : "text-muted-foreground"}`}
+                >
+                  Assignments
+                </Link>
+                <Link
+                  href="/students/import"
+                  className={`text-sm ${pathname === "/students/import" ? "font-semibold" : "text-muted-foreground"}`}
+                >
+                  Import
+                </Link>
+                <Link
+                  href="/users"
+                  className={`text-sm ${pathname === "/users" ? "font-semibold" : "text-muted-foreground"}`}
+                >
+                  Users
+                </Link>
+              </>
             ) : null}
             <Button type="button" variant="outline" onClick={logout}>
               Log out
