@@ -12,5 +12,13 @@ from app.modules.messaging.models import (  # noqa: F401
     WaContact,
     WebhookEvent,
 )
+from app.modules.students.models import (  # noqa: F401
+    Enrollment,
+    Guardian,
+    Section,
+    Student,
+    Subject,
+    TeacherAssignment,
+)
 
 target_metadata = Base.metadata

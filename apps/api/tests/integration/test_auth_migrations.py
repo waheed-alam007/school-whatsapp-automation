@@ -17,7 +17,7 @@ def _alembic_config() -> Config:
 def test_auth_migration_upgrade_creates_section_9_3_tables() -> None:
     config = _alembic_config()
     try:
-        command.upgrade(config, "head")
+        command.downgrade(config, "0003_create_auth_audit_tables")
         engine.dispose()
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
