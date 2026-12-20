@@ -164,3 +164,15 @@ class TeacherAssignmentListOut(BaseModel):
     items: list[TeacherAssignmentOut]
     limit: int
     offset: int
+
+
+class ImportRejectedRow(BaseModel):
+    row: int
+    errors: list[str]
+
+
+class ImportReportOut(BaseModel):
+    accepted_count: int
+    rejected_count: int
+    rejected: list[ImportRejectedRow]
+    dry_run: bool

@@ -3,16 +3,19 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.context import get_principal, ignore_client_school_id
 from app.core.db import get_session
+from app.core.errors import AppError
+from app.modules.students.import_service import import_students
 from app.modules.students.schemas import (
     GuardianCreateRequest,
     GuardianListOut,
     GuardianOut,
     GuardianPatchRequest,
+    ImportReportOut,
     StudentCreateRequest,
     StudentListOut,
     StudentOut,
@@ -49,6 +52,38 @@ def list_students_endpoint(
     principal = get_principal(request, session)
     ignore_client_school_id(principal, school_id)
     return list_students(session, principal, limit=limit, offset=offset)
+
+
+def _truthy(value: str | bool | None) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+@students_router.post("/import", response_model=ImportReportOut)
+async def import_students_endpoint(
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+    file: Annotated[UploadFile, File()],
+    dry_run: bool = Query(default=False),
+    dry_run_form: Annotated[str | None, Form(alias="dry_run")] = None,
+) -> ImportReportOut:
+    principal = get_principal(request, session)
+    filename = file.filename or ""
+    content = await file.read()
+    if not content:
+        raise AppError("validation_error", "Import file is empty")
+    return import_students(
+        session,
+        principal,
+        filename=filename,
+        content=content,
+        dry_run=dry_run or _truthy(dry_run_form),
+        ip=_client_ip(request),
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 @students_router.post("", response_model=StudentOut)
