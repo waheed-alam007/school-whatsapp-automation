@@ -11,6 +11,11 @@ from app.modules.auth.router import router as auth_router
 from app.modules.auth.users_router import router as users_router
 from app.modules.messaging.router import router as messaging_router
 from app.modules.messaging.staff_router import messages_router, templates_router
+from app.modules.students.academics_router import (
+    assignments_router,
+    sections_router,
+    subjects_router,
+)
 from app.modules.students.router import guardians_router, students_router
 
 
@@ -24,3 +29,6 @@ def configure(app: FastAPI | None = None) -> None:
         app.include_router(messages_router)
         app.include_router(students_router)
         app.include_router(guardians_router)
+        app.include_router(sections_router)
+        app.include_router(subjects_router)
+        app.include_router(assignments_router)

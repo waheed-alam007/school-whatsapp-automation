@@ -82,3 +82,85 @@ class GuardianListOut(BaseModel):
     items: list[GuardianOut]
     limit: int
     offset: int
+
+
+class SectionCreateRequest(BaseModel):
+    academic_year: str = Field(min_length=1)
+    grade_label: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    school_id: uuid.UUID | None = None
+
+
+class SectionPatchRequest(BaseModel):
+    academic_year: str | None = Field(default=None, min_length=1)
+    grade_label: str | None = Field(default=None, min_length=1)
+    name: str | None = Field(default=None, min_length=1)
+    school_id: uuid.UUID | None = None
+
+
+class SectionOut(BaseModel):
+    id: uuid.UUID
+    academic_year: str
+    grade_label: str
+    name: str
+
+
+class SectionListOut(BaseModel):
+    items: list[SectionOut]
+    limit: int
+    offset: int
+
+
+class SubjectCreateRequest(BaseModel):
+    name: str = Field(min_length=1)
+    school_id: uuid.UUID | None = None
+
+
+class SubjectPatchRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1)
+    school_id: uuid.UUID | None = None
+
+
+class SubjectOut(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class SubjectListOut(BaseModel):
+    items: list[SubjectOut]
+    limit: int
+    offset: int
+
+
+class EnrollmentCreateRequest(BaseModel):
+    student_id: uuid.UUID
+    started_on: date | None = None
+    school_id: uuid.UUID | None = None
+
+
+class EnrollmentDetailOut(BaseModel):
+    id: uuid.UUID
+    student_id: uuid.UUID
+    section_id: uuid.UUID
+    started_on: date
+    ended_on: date | None
+
+
+class TeacherAssignmentCreateRequest(BaseModel):
+    user_id: uuid.UUID
+    section_id: uuid.UUID
+    subject_id: uuid.UUID | None = None
+    school_id: uuid.UUID | None = None
+
+
+class TeacherAssignmentOut(BaseModel):
+    id: uuid.UUID
+    user_id: uuid.UUID
+    section_id: uuid.UUID
+    subject_id: uuid.UUID | None
+
+
+class TeacherAssignmentListOut(BaseModel):
+    items: list[TeacherAssignmentOut]
+    limit: int
+    offset: int
