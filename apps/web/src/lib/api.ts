@@ -64,7 +64,7 @@ export async function apiGet<T>(path: string): Promise<T> {
 
 export async function apiSend<T>(
   path: string,
-  method: "POST" | "PATCH",
+  method: "POST" | "PATCH" | "DELETE",
   body?: unknown,
 ): Promise<T> {
   const headers: Record<string, string> = {
@@ -79,6 +79,21 @@ export async function apiSend<T>(
     credentials: "include",
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return parseResponse<T>(response);
+}
+
+export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
+  const headers: Record<string, string> = {};
+  const csrf = readCookie("csrf_token");
+  if (csrf) {
+    headers["X-CSRF-Token"] = csrf;
+  }
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: form,
   });
   return parseResponse<T>(response);
 }

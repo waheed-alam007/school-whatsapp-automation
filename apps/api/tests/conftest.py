@@ -20,6 +20,14 @@ from app.modules.messaging.models import (
     WebhookEvent,
 )
 from app.modules.messaging.providers.fake import get_fake_provider
+from app.modules.students.models import (
+    Enrollment,
+    Guardian,
+    Section,
+    Student,
+    Subject,
+    TeacherAssignment,
+)
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -66,6 +74,12 @@ def school(db: Session) -> Iterator[School]:
         db.execute(delete(OutboundMessage).where(OutboundMessage.school_id == row.id))
         db.execute(delete(WaContact).where(WaContact.school_id == row.id))
         db.execute(delete(MessageTemplate).where(MessageTemplate.school_id == row.id))
+        db.execute(delete(TeacherAssignment).where(TeacherAssignment.school_id == row.id))
+        db.execute(delete(Enrollment).where(Enrollment.school_id == row.id))
+        db.execute(delete(Guardian).where(Guardian.school_id == row.id))
+        db.execute(delete(Student).where(Student.school_id == row.id))
+        db.execute(delete(Section).where(Section.school_id == row.id))
+        db.execute(delete(Subject).where(Subject.school_id == row.id))
         db.execute(delete(AuditLog).where(AuditLog.school_id == row.id))
         db.execute(delete(RefreshToken).where(RefreshToken.school_id == row.id))
         db.execute(delete(User).where(User.school_id == row.id))
